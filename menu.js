@@ -3,7 +3,6 @@ import * as T from './vendor/three.module.min.js'
 import {group} from './models.js'
 import {relics} from './game.mjs'
 import {Pane,ScoreRoll,text,lcd,ice,white,heat,muted,gold} from './panes.js'
-import {layout} from './world.js'
 const ring=(c,x,y,r,col,filled=false)=>{
  c.beginPath();c.arc(x,y,r,0,Math.PI*2)
  if(filled){c.fillStyle=col;c.fill()}else{c.strokeStyle=col;c.stroke()}
@@ -122,9 +121,10 @@ export class Menu{
    this.home.updateMatrixWorld(true)
  }
  lobby(){
-   const {o,age}=this.match,hub=this.hub,stage=o[409]
+   const {o}=this.match,hub=this.hub,stage=o[409]
    this.card('trial',hub,0,.214,0,.82,.209,stage,null,false,(c,b,h)=>{
-     text(c,'空气投篮（网页试玩）',b*.515,h*.32,h*.325,white,b*.89)
+     text(c,'空气投篮',b*.405,h*.32,h*.33)
+     text(c,'（试玩）',b*.684,h*.348,h*.213,white,b*.235)
      text(c,'三关试玩    ·    第 '+stage+' 关    ·    目标 '+o[411]+' 分',b/2,h*.72,h*.195,ice)
    })
    for(const n of [2,3]){
@@ -141,7 +141,7 @@ export class Menu{
      c.moveTo(b*.124,h*.32);c.lineTo(b*.195,h*.5);c.lineTo(b*.124,h*.68);c.fill()
      text(c,label,b*.56,h*.5,h*.41,white,b*.66)
    })
-   const tip=layout.tips[Math.floor(age/7)%layout.tips.length]
+   const tip='开始游戏后,就不要使用手柄了哦'
    this.card('tip',hub,0,-.19,.02,1.02,.088,tip,null,false,(c,b,h)=>{
      c.fillStyle='#102c49a8';c.beginPath();c.roundRect(3,4,b-6,h-8,h*.49);c.fill()
      text(c,'投篮贴士',b*.119,h*.5,h*.30,ice,b*.18)
@@ -193,13 +193,13 @@ export class Menu{
      this.card('instruction',h,0,.038,.01,.754,.082,'选一件遗物进入第 '+(stage+1)+' 关，每关触发一次')
      for(let i=0;i<2;i++){
        const id=o[766+i],[name,effect]=relics[id]
-       this.card('relic'+i,h,i?.268:-.268,-.108,.029,.50,.16,id,22+i,false,(c,b,k)=>{
+       this.card('relic'+i,h,i?.26:-.26,-.108,.033,.49,.139,id,22+i,false,c=>{
          const color=id<=4?'#ffcc70':ice
-         relicSeal(c,id,b*.128,k*.5,b*.159)
-         text(c,name,b*.5,k*.325,k*.254,color,b*.51)
-         text(c,id<=4?'得分':'时间',b*.86,k*.325,k*.136,color,b*.15)
-         text(c,effect,b*.59,k*.70,k*.196,white,b*.735)
-       },i?-.14:.14)
+         relicSeal(c,id,103,113,128)
+         text(c,id<=4?'得分':'时间',694,75,31,color,126)
+         text(c,name,402,74,62,color,410)
+         text(c,effect,475,160,45,white,594)
+       },i?-.14:.14,806)
      }
      this.card('next',h,.149,-.277,.027,.412,.097,'跳过遗物，进入下一关',4)
    }else{

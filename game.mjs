@@ -2,9 +2,9 @@
 export const balls=Object.freeze({0:'00B',1:'01A',5:'05C',6:'06A',8:'08B',9:'09B',22:'classic',23:'xmas'})
 export const free=Object.freeze(Object.keys(balls).map(Number))
 export const relics=Object.freeze({
- 1:['空心回声','空心后再连中一球，加 1 分'],
- 2:['弹珠汽水','擦筐或打板进球，加 1 分'],
- 5:['顺风发条','连续命中两球，加 3 秒']
+ 1:['空心回声','空心后再连中一球 +1 分'],
+ 2:['弹珠汽水','擦框或打板进球 +1 分'],
+ 5:['顺风发条','连中 2 球 +3 秒']
 })
 export const key='airhoops.webxr.trial.3.v1'
 export const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x))

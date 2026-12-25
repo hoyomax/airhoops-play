@@ -56,7 +56,7 @@ async function start(){
  }
  $('ar').onclick=()=>begin(true);$('vr').onclick=()=>begin(false)
  xr.support().then(([ar,vr])=>{
-   xr.vr=vr;xr.available=ar||vr;document.querySelector('nav').hidden=!xr.available;$('ar').hidden=!ar;$('vr').hidden=!vr
+   xr.ar=ar;xr.vr=vr;xr.available=ar||vr;document.querySelector('nav').hidden=!xr.available;$('ar').hidden=!ar;$('vr').hidden=!vr
    log('ready ar.'+ar+' vr.'+vr)
  })
  const ray=new T.Raycaster()
