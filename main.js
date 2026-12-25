@@ -50,11 +50,11 @@ async function start(){
    }
    catch(e){
      log('session.error '+e.name)
-     if(!mr&&xr.compat){
+     if(startHit&&e.name==='NotSupportedError'){
+       xr.vr=false;menu.choose(startHit);hint('当前无法进入 VR，已在网页中开始。可从右上角重试')
+     }else if(!mr&&xr.compat){
        $('vr').textContent='云海投篮 · VR 兼容'
        hint('请先退出其他沉浸画面，再点一次云海投篮')
-     }else if(startHit&&e.name==='NotSupportedError'){
-       xr.vr=false;menu.choose(startHit);hint('当前设备无法进入 VR，已在网页中开始')
      }else hint('请允许头显浏览器进入空间模式，或试试另一种模式')
    }
  }

@@ -123,8 +123,7 @@ export class Menu{
  lobby(){
    const {o}=this.match,hub=this.hub,stage=o[409]
    this.card('trial',hub,0,.214,0,.82,.209,stage,null,false,(c,b,h)=>{
-     text(c,'空气投篮',b*.405,h*.32,h*.33)
-     text(c,'（试玩）',b*.684,h*.348,h*.213,white,b*.235)
+     text(c,'空气投篮',b*.5,h*.32,h*.33)
      text(c,'三关试玩    ·    第 '+stage+' 关    ·    目标 '+o[411]+' 分',b/2,h*.72,h*.195,ice)
    })
    for(const n of [2,3]){
