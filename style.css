@@ -9,4 +9,10 @@ nav{top:max(18px,env(safe-area-inset-top));right:2vw;gap:8px}
 button{color:white;font:inherit;border-radius:4em;background:#143658ad;backdrop-filter:blur(20px);box-shadow:0 2px 5px #1b356831,inset 0 1px 2px #e3faff91;border:1px solid #c4e5ffb8;padding:10px 17px;cursor:pointer}
 button:hover{background:#1766a6d9}
 @media(max-width:680px){nav{left:0;right:0}#hint{font-size:13px}}
+nav,#loading,#hint{z-index:3}
+#targets{position:fixed;inset:0;pointer-events:none;z-index:2}
+#targets button{position:absolute;pointer-events:auto;background:transparent;color:transparent;box-shadow:none;padding:0;backdrop-filter:none;cursor:pointer;touch-action:manipulation;border:0;border-radius:999px}
+#targets button:hover,#targets button:focus-visible{outline:2px solid #a3f4ffcc;outline-offset:2px;background:#9ffaff0d}
+nav button{transition:transform .12s ease,box-shadow .12s ease}
+nav button:hover,nav button:focus-visible{transform:scale(1.07);box-shadow:0 0 14px #a6f5ffaf}
 

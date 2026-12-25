@@ -5,6 +5,7 @@ import {Menu,font} from './menu.js'
 import {Spatial,proxy} from './xr.js'
 import {Chimes} from './chimes.js'
 import {clamp} from './game.mjs'
+import {webControls} from './web-controls.js'
 
 const $=id=>document.getElementById(id),field=$('field')
 const usb=['127.0.0.1','localhost'].includes(location.hostname)&&new URLSearchParams(location.search).has('usb')
@@ -49,7 +50,10 @@ async function start(){
    }
    catch(e){
      log('session.error '+e.name)
-     if(startHit&&e.name==='NotSupportedError'){
+     if(!mr&&xr.compat){
+       $('vr').textContent='云海投篮 · VR 兼容'
+       hint('请先退出其他沉浸画面，再点一次云海投篮')
+     }else if(startHit&&e.name==='NotSupportedError'){
        xr.vr=false;menu.choose(startHit);hint('当前设备无法进入 VR，已在网页中开始')
      }else hint('请允许头显浏览器进入空间模式，或试试另一种模式')
    }
@@ -68,6 +72,11 @@ async function start(){
  // behind a permission prompt. A player already in MR stays in their session.
  const startFromPage=found=>!!found&&found.p===menu.cards.get('start')&&
    (xr.vr===true||(xr.vr===undefined&&!!navigator.xr))
+ const syncControls=webControls(menu,camera,found=>{
+   if(xr.session||xr.pending)return
+   if(startFromPage(found))begin(false,found)
+   else menu.choose(found)
+ })
  let pendingStart=null
  field.onpointerdown=e=>{
    if(xr.session||xr.pending||e.button!==0)return
@@ -160,6 +169,7 @@ async function start(){
    }
    arena.render(o,frame?xr.eye:eye,t,!match.active);menu.render()
    document.querySelector('nav').hidden=!!xr.session||!xr.available||o[408]===5
+   syncControls(!frame&&!xr.session)
    renderer.render(arena.scene,camera)
    if(first){first=false;$('loading').hidden=true;log('court.frame')}
    if(frame&&xr.first){xr.first=false;log('xr.rendered')}

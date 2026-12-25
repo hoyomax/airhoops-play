@@ -93,7 +93,7 @@ export function lcd(c,n,x,y,h,color,frame=0){
 }
 export class Pane{
  constructor(parent,w,h,action,width=0,glass=true){
-   this.node=group(parent);this.action=action;this.w=w;this.h=h
+   this.node=group(parent);this.art=group(this.node);this.action=action;this.lift=0;this.w=w;this.h=h
    const canvas=document.createElement('canvas');canvas.width=width||Math.round(Math.min(1450,w*1850));canvas.height=Math.round(canvas.width*h/w)
    this.ctx=canvas.getContext('2d')
    this.tex=new T.CanvasTexture(canvas);this.tex.colorSpace=T.SRGBColorSpace;this.tex.anisotropy=4
@@ -101,11 +101,15 @@ export class Pane{
    if(glass){
      const [lens,bevel]=crystal(w,h)
      const p={...flags,vertexColors:true,roughness:.29,metalness:.035}
-     this.lens=piece(this.node,lens,new T.MeshStandardMaterial(p));this.lens.renderOrder=10
-     this.edge=piece(this.node,bevel,new T.MeshStandardMaterial({...p,color:new T.Color(.69,.88,1),emissive:new T.Color(.018,.035,.055),opacity:.78}));this.edge.renderOrder=11
+     this.lens=piece(this.art,lens,new T.MeshStandardMaterial(p));this.lens.renderOrder=10
+     this.edge=piece(this.art,bevel,new T.MeshStandardMaterial({...p,color:new T.Color(.69,.88,1),emissive:new T.Color(.018,.035,.055),opacity:.78}));this.edge.renderOrder=11
    }
-   this.face=piece(this.node,new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({...flags,map:this.tex}))
-   this.face.renderOrder=12;this.face.userData.pane=this;this.node.visible=false
+   // Keep hit testing on the original plane while the glass moves towards the player.
+   const plane=new T.PlaneGeometry(w,h)
+   const caption=piece(this.art,plane,new T.MeshBasicMaterial({...flags,map:this.tex}))
+   caption.renderOrder=12
+   this.face=piece(this.node,plane,caption.material)
+   this.face.visible=false;this.face.userData.pane=this;this.node.visible=false
  }
  draw(source,active,draw){
    this.active=active
@@ -125,6 +129,13 @@ export class Pane{
    m.emissive.setRGB(...(lit?[.006,.049,.112]:[.003,.015,.042]))
    this.edge.material.emissive.setRGB(...(on?[.09,.55,.77]:[.018,.035,.055]))
    m.opacity=lit?.785:.735;this.edge.material.opacity=on?1:.78
-   this.node.scale.setScalar(now<this.until?.955:on?1.028:1)
+   const dt=this.last===undefined?1/72:clamp(now-this.last,0,.1)
+   this.last=now
+   const down=now<this.until
+   this.lift=T.MathUtils.damp(this.lift,down?-.36:on?1:0,down?42:26,dt)
+   this.art.scale.setScalar(1+this.lift*.09)
+   this.art.position.z=this.lift*.032
+   m.emissive.g+=.054*Math.max(0,this.lift)
+   m.emissive.b+=.095*Math.max(0,this.lift)
  }
 }

@@ -71,8 +71,17 @@ export class Spatial{
    try{
      // On passthrough headsets the cloud court is still full-space, but uses
      // the AR compositor to show real hands through the opaque virtual sky.
-     const realHands=mr||this.ar===true
-     const session=await navigator.xr.requestSession(realHands?'immersive-ar':'immersive-vr',{requiredFeatures:['local-floor'],optionalFeatures:['hand-tracking']})
+     const realHands=mr||(this.ar===true&&!this.compat)
+     const options={requiredFeatures:['local-floor'],optionalFeatures:['hand-tracking']}
+     let session
+     try{
+       session=await navigator.xr.requestSession(realHands?'immersive-ar':'immersive-vr',options)
+     }catch(error){
+       if(mr||!realHands||!this.vr||error.name!=='NotSupportedError')throw error
+       this.compat=true
+       this.hooks.log('cloud.fallback')
+       session=await navigator.xr.requestSession('immersive-vr',options)
+     }
      this.showRealHands=session.environmentBlendMode==='alpha-blend'
      this.session=session;this.match.mr=mr;this.anchor=true;this.first=true;this.seen=new Set()
      this.resetInput();this.menu.hover(null)
@@ -97,7 +106,7 @@ export class Spatial{
      try{
        await this.xr.setSession(session)
        this.xr.getReferenceSpace()?.addEventListener('reset',()=>{this.anchor=true})
-       this.hooks.log('session.'+(mr?'ar':realHands?'cloud':'vr')+' '+session.environmentBlendMode)
+       this.hooks.log('session.'+(mr?'ar':this.showRealHands?'cloud':'vr')+' '+session.environmentBlendMode)
      }catch(e){await session.end().catch(()=>{});throw e}
    }finally{this.pending=false}
  }
@@ -185,7 +194,14 @@ export class Spatial{
    }
    if(best&&!best.p.node.visible)best=null
    this.menu.hover(best)
+   // A visible neutral reticle shows which direction targets the UI even between buttons.
+   if(!best&&this.menu.hits?.length){
+     this.cursor.position.copy(gaze?xyz(gaze):this.eye).addScaledVector(gaze?direction(gaze.transform.orientation):this.look,1.4)
+     this.cursor.scale.setScalar(.68);this.cursor.material.opacity=.68
+     this.cursor.visible=true
+   }
    if(best){
+     this.cursor.scale.setScalar(1.15);this.cursor.material.opacity=1
      this.cursor.visible=true;this.cursor.position.copy(best.point)
      if(best.p.action==='move')a[102]=2
      else if(click&&age>=this.block&&this.menu.choose(best)){
