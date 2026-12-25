@@ -1,0 +1,174 @@
+import * as T from './vendor/three.module.min.js'
+import {piece} from './models.js'
+const V=T.Vector3,Q=T.Quaternion
+const names=['thumb-tip','index-finger-tip','middle-finger-tip','wrist','middle-finger-phalanx-proximal','index-finger-phalanx-proximal','pinky-finger-phalanx-proximal','ring-finger-tip','pinky-finger-tip']
+import {proxy,writeHand} from './hand.js'
+export {proxy,writeHand}
+const direction=q=>new V(0,0,-1).applyQuaternion(q)
+const xyz=pose=>new V().copy(pose.transform.position)
+function read(frame,ref,space,joint=false){
+ if(!space)return null
+ try{return joint?frame.getJointPose(space,ref):frame.getPose(space,ref)}catch{return null}
+}
+export class Spatial{
+ constructor(renderer,arena,menu,hooks){
+   this.renderer=renderer;this.xr=renderer.xr;this.match=arena.match;this.menu=menu;this.hooks=hooks
+   this.xr.setReferenceSpaceType('local-floor')
+   this.eye=new V(0,1.62,0);this.look=new V(0,0,-1);this.seen=new Set();this.resetInput()
+   this.cursor=piece(arena.scene,new T.SphereGeometry(.006,16,12),new T.MeshBasicMaterial({color:0xbbf8ff,transparent:true,depthTest:false}))
+   this.cursor.renderOrder=50;this.cursor.visible=false
+   this.hands=[]
+   for(let i=0;i<2;i++){
+     const m=new T.InstancedMesh(new T.SphereGeometry(.006,8,6),new T.MeshBasicMaterial({color:0xb6eeff,transparent:true,opacity:.75}),25)
+     m.visible=false;m.frustumCulled=false;arena.scene.add(m);this.hands.push(m)
+   }
+ }
+ async support(){
+   const test=async mode=>{try{return !!(await navigator.xr?.isSessionSupported('immersive-'+mode))}catch{return false}}
+   return Promise.all([test('ar'),test('vr')])
+ }
+ resetInput(){
+   this.latched=new Set();this.selecting=new Set()
+   this.press=null;this.pendingPinch=null;this.down=false;this.consumed=false;this.block=0
+ }
+ note(mode){
+   if(!this.seen.has(mode)){this.seen.add(mode);this.hooks.log('input.'+mode)}
+ }
+ aim(pose){
+   return this.menu.hit(xyz(pose),direction(pose.transform.orientation),true)
+ }
+ gaze(frame,ref){
+   for(const src of this.session.inputSources){
+     if(src.targetRayMode!=='gaze')continue
+     const pose=read(frame,ref,src.targetRaySpace)
+     if(pose)return pose
+   }
+   return null
+ }
+ selectStart(e){
+   const src=e.inputSource,ref=this.xr.getReferenceSpace()
+   if(this.selecting.has(src)||!ref)return
+   this.selecting.add(src)
+   const mode=src.targetRayMode
+   if(mode)this.note(mode)
+   // A transient eye/hand ray can vanish before the next animation frame.
+   // Resolve it on the event's XRFrame and keep only the UI intersection.
+   const ray=read(e.frame,ref,src.targetRaySpace)
+   const direct=mode==='transient-pointer'||mode==='gaze'||mode==='screen'
+   const gaze=direct?ray:this.gaze(e.frame,ref)
+   const hit=gaze?this.aim(gaze):this.menu.hit(this.eye,this.look,true)||(ray&&this.aim(ray))
+   if(!this.consumed&&(direct||!this.press))this.press={hit}
+ }
+ async enter(mr){
+   if(this.session||this.pending)return
+   this.pending=true
+   try{
+     const session=await navigator.xr.requestSession(mr?'immersive-ar':'immersive-vr',{requiredFeatures:['local-floor'],optionalFeatures:['hand-tracking']})
+     this.session=session;this.match.mr=mr;this.anchor=true;this.first=true;this.seen=new Set()
+     this.resetInput();this.menu.hover(null)
+     session.addEventListener('selectstart',e=>this.selectStart(e))
+     session.addEventListener('select',e=>{
+       if(!this.selecting.has(e.inputSource)){
+         this.selectStart(e);this.selecting.delete(e.inputSource)
+       }
+     })
+     session.addEventListener('selectend',e=>this.selecting.delete(e.inputSource))
+     session.addEventListener('visibilitychange',()=>{
+       this.match.a[105]=1;this.resetInput();this.menu.hover(null);this.cursor.visible=false
+     })
+     session.addEventListener('end',()=>{
+       this.session=null;this.match.mr=false;this.cursor.visible=false
+       this.hands.forEach(m=>m.visible=false);this.menu.hover(null)
+       this.match.a[105]=1;this.match.a.fill(0,0,72)
+       this.match.a[72]=1.62;this.match.a[73]=this.match.a[74]=0
+       this.match.a[75]=0;this.match.a[76]=-1
+       this.match.sim.center();this.hooks.exit();this.hooks.log('session.end')
+     },{once:true})
+     try{
+       await this.xr.setSession(session)
+       this.xr.getReferenceSpace()?.addEventListener('reset',()=>{this.anchor=true})
+       this.hooks.log('session.'+(mr?'ar':'vr')+' '+session.environmentBlendMode)
+     }catch(e){await session.end().catch(()=>{});throw e}
+   }finally{this.pending=false}
+ }
+ update(frame){
+   const s=this.session,ref=this.xr.getReferenceSpace()
+   if(!s||!ref||s.visibilityState&&s.visibilityState!=='visible')return false
+   const viewer=frame.getViewerPose(ref),{a,o,age}=this.match
+   if(!viewer||viewer.transform.position.y<.25){a[105]=1;return false}
+   this.eye.copy(viewer.transform.position);this.look.copy(direction(viewer.transform.orientation))
+   if(this.anchor){
+     a[72]=this.eye.y;a[73]=this.eye.x;a[74]=this.eye.z;a[75]=this.look.x;a[76]=this.look.z
+     this.match.sim.center();a[105]=1;this.anchor=false
+   }
+   // Keep throwing and court placement tied to the head. Only UI uses gaze.
+   const gaze=this.gaze(frame,ref)
+   const look=gaze?this.aim(gaze):this.menu.hit(this.eye,this.look,true)
+   let best=look,edge=null
+   for(const src of this.latched)if(!Array.from(s.inputSources).includes(src))this.latched.delete(src)
+   for(const src of this.selecting)if(!Array.from(s.inputSources).includes(src))this.selecting.delete(src)
+   this.cursor.visible=false
+   for(const m of this.hands)m.visible=false
+   for(const src of s.inputSources){
+     const mode=src.targetRayMode
+     if(mode)this.note(mode)
+     const side=src.handedness==='left'?0:1
+     const ray=mode==='gaze'?null:read(frame,ref,src.targetRaySpace)
+     const hit=gaze?look:look||(ray&&this.aim(ray))
+     if(hit&&!best)best=hit
+     let button=!!src.gamepad?.buttons[0]?.pressed
+     if(src.hand){
+       const points=new Map(),mesh=this.hands[side]
+       let count=0
+       for(const [name,joint] of src.hand){
+         const j=read(frame,ref,joint,true);if(!j)continue
+         const v=xyz(j);points.set(name,v)
+         if(!this.match.mr&&count<25)mesh.setMatrixAt(count++,new T.Matrix4().makeTranslation(v.x,v.y,v.z))
+       }
+       mesh.count=count;mesh.visible=!!count;mesh.instanceMatrix.needsUpdate=true
+       // UI only needs two fingertips. Partial poses never enter the ball solver.
+       const thumb=points.get('thumb-tip'),index=points.get('index-finger-tip')
+       const held=this.latched.has(src)
+       button||=thumb&&index?thumb.distanceTo(index)<(held?.031:.019):held
+       const h=writeHand(a,side,names.map(n=>points.get(n)))
+       if(h&&!this.seen.has(side)){this.seen.add(side);this.hooks.log('hand.ready')}
+     }else{
+       const pose=read(frame,ref,src.gripSpace)||ray
+       if(pose&&src.targetRayMode==='tracked-pointer'){
+         const p=xyz(pose),mesh=this.hands[side]
+         mesh.visible=true;mesh.count=1
+         mesh.setMatrixAt(0,new T.Matrix4().makeScale(3,3,3).setPosition(p));mesh.instanceMatrix.needsUpdate=true
+         if((button&&!hit)||o[8]===side){
+           const q=new Q().copy(pose.transform.orientation)
+           proxy(a,side,p,q.multiply(new Q().setFromAxisAngle(new V(1,0,0),button?-.42:-1.39)))
+         }
+       }
+     }
+     if(button&&!this.latched.has(src)&&hit)edge={hit,src}
+     if(button)this.latched.add(src);else this.latched.delete(src)
+   }
+   // One rising edge per squeeze across native select and finger tracking.
+   // Briefly defer a hand-only fallback so a system-supplied target takes priority.
+   let click=this.press
+   this.press=null
+   if(click)this.pendingPinch=null
+   else if(!this.down&&edge){
+     if(edge.src.hand&&!gaze&&edge.hit.p.action!=='move')this.pendingPinch={...edge,at:age+.06}
+     else click=edge
+   }
+   if(this.pendingPinch&&age>=this.pendingPinch.at){
+     click=this.pendingPinch;this.pendingPinch=null
+   }
+   this.down=!!(this.latched.size||this.selecting.size)
+   this.consumed=this.down&&(this.consumed||!!click)
+   if(click)best=click.hit
+   if(best&&!best.p.node.visible)best=null
+   this.menu.hover(best)
+   if(best){
+     this.cursor.visible=true;this.cursor.position.copy(best.point)
+     if(best.p.action==='move')a[102]=2
+     else if(click&&age>=this.block&&this.menu.choose(best))this.block=age+.23
+   }
+   return true
+ }
+}
