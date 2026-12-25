@@ -1,7 +1,7 @@
 // Original PICO volume integration from Art/Cloud/cloud.glsl
 export const march=` float dt=(end-t)/36.;
- // Partition the original midpoint samples at the volume centre. The
- // cut follows each ray, so oblique views do not double up the middle.
+ // Only samples in front of the ball contribute to the cloud.
+ float surfaceT=end;
  int steps=36;
 
  t+=dt*.5;
@@ -21,6 +21,8 @@ export const march=` float dt=(end-t)/36.;
   vec3 shade=mix(vec3(.49,.59,.72),vec3(.975,.976,.976),smoothstep(.04,.79,light));
   shade=mix(shade,vec3(1.,.931,.795),smoothstep(.76,.99,light));
   sum+=tr*alpha*shade;
+  // Use the same opacity cutoff as the final fragment discard.
+  if(tr>.994)surfaceT=t;
   tr*=1.-alpha;
   if(tr<.006)break;
  }

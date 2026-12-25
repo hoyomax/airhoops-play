@@ -1,10 +1,34 @@
 import * as T from './vendor/three.module.min.js'
 import {geometry,loadModel,model,mat,piece,group,lights,texLoader} from './models.js'
 import {ZipSwing,Trail,GlassLag,reflect} from './flight.js'
-import {garland} from './cloud.js'
+import {garland,instanceCloud} from './cloud.js'
 import {Clouds} from './world.js'
 import {clamp,free} from './game.mjs'
 const V=T.Vector3
+// The solver returns 6 rings of 10 knots, staggered by half a segment.
+// Reconstruct each ring's offset and span, including the contact wrap from
+// Ropes::wrap. Using only the bottom ring lets off-centre shots cut the net.
+const radii=[.2636,.230,.187,.149,.135,.103],halfStep=Math.cos(Math.PI/10)
+function followNet(u,o,b,s,mx,my,mz){
+ const box=u.bounds.value.copy(u.extent.value)
+ let hem=0
+ for(let i=1;i<6;i++){
+   let left=Infinity,right=-Infinity,near=-Infinity,far=Infinity
+   for(let j=b+i*30;j<b+(i+1)*30;j+=3){
+     left=Math.min(left,o[j]);right=Math.max(right,o[j])
+     far=Math.min(far,o[j+2]);near=Math.max(near,o[j+2])
+     if(i===5)hem+=o[j+1]
+   }
+   const r=radii[i],rx=r*(i%2?1:halfStep),rz=r*(i%2?halfStep:1)
+   const x=((left+right)*.5-mx)/s,z=((near+far)*.5-mz)/s
+   const sx=clamp((right-left)/(2*s*rx),.65,1.9),sz=clamp((near-far)/(2*s*rz),.65,1.9)
+   u.rows.value[i].set(x,z,1/sx,1/sz)
+   box.x=Math.max(box.x,Math.abs(x)+(r+.039)*sx)
+   box.z=Math.max(box.z,Math.abs(z)+(r+.039)*sz)
+ }
+ const drop=u.drop.value=clamp((hem*.1-my)/s+.456,-.09,.09)
+ box.y+=Math.max(0,-drop)
+}
 class Basket{
  constructor(parent,mini=false){
    this.mini=mini;this.root=group(parent);this.face=group(this.root);this.slider=group(this.root)
@@ -14,12 +38,7 @@ class Basket{
    const sets=await Promise.all(['board','rim'].map(part=>model(part,0)))
    for(const [i,g] of sets.entries()){
      ;(i?this.slider:this.face).add(g)
-     for(const m of g.children)if(m.material?.isShaderMaterial){
-     const old=m.material,u=old.uniforms
-     // Each replay needs independent uniforms. Share immutable 3D texture storage.
-     m.material=new T.ShaderMaterial({vertexShader:old.vertexShader,fragmentShader:old.fragmentShader,transparent:true,side:T.BackSide,depthWrite:false,
-       uniforms:{field:u.field,wisps:u.wisps,extent:u.extent,clockSec:{value:0},ball:{value:new T.Vector4(0,0,0,0)},drift:{value:new V()}}})
-   }
+     for(const m of g.children)if(m.material?.isShaderMaterial)instanceCloud(m)
    }
    this.root.traverse(m=>{if(m.name.startsWith('cloud'))this.clouds.push(m)})
  }
@@ -37,11 +56,7 @@ class Basket{
        const q=f?1:s
        ball.set((local.x-(f?0:slide+mx))/q-mesh.position.x,(local.y-(f?0:my))/q-mesh.position.y,(local.z-(f?this.face.position.z:mz))/q-mesh.position.z,.1/q)
      }else ball.w=0
-     if(mesh.name==='cloudNet'){
-       const v=u.drift.value.set(0,0,0)
-       for(let j=b+150;j<b+180;j+=3){v.x+=o[j];v.y+=o[j+1];v.z+=o[j+2]}
-       v.multiplyScalar(.1/s);v.y+=.456;v.clampLength(0,.09)
-     }
+     if(u.rows)followNet(u,o,b,s,mx,my,mz)
    }
  }
 }

@@ -3,47 +3,66 @@ import * as T from './vendor/three.module.min.js'
 import {march} from './volume.js'
 
 const vertexShader=`
+uniform vec3 bounds;
 varying vec3 at;
 varying vec3 eyeLocal;
 varying vec3 orthoDir;
 void main(){
-  at=position;
+  at=sign(position)*bounds;
   mat4 toLocal=inverse(modelViewMatrix);
   eyeLocal=toLocal[3].xyz;
   orthoDir=-normalize(toLocal[2].xyz);
-  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(at,1.);
 }`
 const fragmentShader=`
 precision highp sampler3D;
 uniform sampler3D field, wisps;
-uniform vec3 extent;
+uniform mat4 modelViewMatrix, projectionMatrix;
+uniform vec3 extent, bounds;
 uniform float clockSec;
-uniform vec3 drift;
+#ifdef CLOUD_NET
+uniform vec4 rows[6];
+uniform float drop;
+#endif
 uniform vec4 ball;
 varying vec3 at;
 varying vec3 eyeLocal;
 varying vec3 orthoDir;
 vec3 displace(vec3 p){
-  float f=clamp((.189-p.y)/.415,0.,1.);
-  return p-drift*f;
+  #ifdef CLOUD_NET
+  // Invert the live sleeve deformation before sampling the authored volume.
+  // The top row is pinned at -.011 m in hoop space, +.189 in volume space.
+  p.y-=drop*clamp((.189-p.y)/(.445-drop),0.,1.);
+  float row=clamp((.189-p.y)/.089,0.,5.);
+  int i=min(4,int(row));
+  vec4 shape=mix(rows[i],rows[i+1],row-float(i));
+  p.xz=(p.xz-shape.xy)*shape.zw;
+  #endif
+  return p;
 }
 void main(){
  vec3 o=eyeLocal,d=normalize(at-o);
  if(isOrthographic){d=orthoDir;o=at-4.*d;}
  vec3 inv=mix(vec3(-1.),vec3(1.),greaterThanEqual(d,vec3(0)))/max(abs(d),vec3(1.e-6));
- vec3 a=(-extent-o)*inv,b=(extent-o)*inv;
+ vec3 a=(-bounds-o)*inv,b=(bounds-o)*inv;
  vec3 lo=min(a,b),hi=max(a,b);
  float t=max(.015,max(lo.x,max(lo.y,lo.z)));
  float end=min(hi.x,min(hi.y,hi.z));
  if(ball.w>0.){
    vec3 delta=ball.xyz-o;
-   float v=dot(delta,d),disc=ball.w*ball.w-dot(delta,delta)+v*v;
+   float v=dot(delta,d);
+   vec3 radial=delta-v*d;
+   float disc=ball.w*ball.w-dot(radial,radial);
    if(disc>0. && v>0.)end=min(end,v-sqrt(disc));
  }
  if(end<=t)discard;
  `+march+`
  float alpha=1.-tr;
  if(alpha<.006)discard;
+ // The back of the proxy box is behind a ball inside the hoop. Test
+ // the first visible cloud against the scene instead, for each XR eye.
+ vec4 clip=projectionMatrix*(modelViewMatrix*vec4(o+d*surfaceT,1.));
+ gl_FragDepth=.5*(clip.z/clip.w+1.);
  gl_FragColor=vec4(clamp(sum/alpha,0.,1.),alpha);
 }`
 
@@ -66,13 +85,27 @@ async function data(){
  }
  return {fields,wisps:texture(new Uint8Array(bin,i),64,64,64,true)}
 }
+function cloudMaterial(isNet,field,wisps,ext){
+ const uniforms={field:{value:field},wisps:{value:wisps},extent:{value:ext},clockSec:{value:.4},
+   bounds:{value:ext.clone()},ball:{value:new T.Vector4(0,0,0,0)}}
+ if(isNet){
+   uniforms.rows={value:Array.from({length:6},()=>new T.Vector4(0,0,1,1))}
+   uniforms.drop={value:0}
+ }
+ return new T.ShaderMaterial({uniforms,vertexShader,fragmentShader:isNet?'#define CLOUD_NET\n'+fragmentShader:fragmentShader,
+   transparent:true,depthWrite:false,side:T.BackSide})
+}
+export function instanceCloud(mesh){
+ // Mesh.clone() shares the material. Only textures and extent are immutable.
+ const {field,wisps,extent}=mesh.material.uniforms
+ mesh.material=cloudMaterial(mesh.name==='cloudNet',field.value,wisps.value,extent.value)
+}
 async function volume(group,index){
  source??=data().catch(e=>{source=null;throw e})
  const {fields,wisps}=await source,{center,ext,field}=fields[index]
- const uniforms={field:{value:field},wisps:{value:wisps},extent:{value:ext},clockSec:{value:.4},
-   drift:{value:new T.Vector3()},ball:{value:new T.Vector4(0,0,0,0)}}
- const m=new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,transparent:true,depthWrite:false,side:T.BackSide})
+ const m=cloudMaterial(index===2,field,wisps,ext)
  const mesh=new T.Mesh(new T.BoxGeometry(2*ext.x,2*ext.y,2*ext.z),m)
+ if(index===2)mesh.frustumCulled=false // The knots can stretch beyond the resting volume.
  mesh.position.copy(center);mesh.name=['cloudFace','cloudRing','cloudNet'][index]
  mesh.renderOrder=[1,4,3][index];group.add(mesh)
 }
