@@ -165,4 +165,9 @@ async function start(){
    if(frame&&xr.first){xr.first=false;log('xr.rendered')}
  })
 }
-start().catch(e=>{console.error(e);log('startup.error '+e.name);$('loading').textContent='加载失败，请检查网页资源并刷新'})
+start().catch(e=>{
+ console.error(e);log('startup.error '+e.name)
+ const detail=e.target?.src?.split('/').pop()||e.message||e.name
+ $('loading').textContent='加载中断，点此重试 · '+String(detail).slice(0,75)
+ $('loading').onclick=()=>location.reload()
+})

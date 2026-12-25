@@ -1,3 +1,4 @@
+import {asset,bytes} from './resources.js'
 import * as T from './vendor/three.module.min.js'
 import {march} from './volume.js'
 
@@ -55,8 +56,7 @@ function texture(bytes,w,h,d,repeat=false){
 }
 let source
 async function data(){
- const response=await fetch(new URL('assets/cloud.mesh',import.meta.url))
- const bin=await response.arrayBuffer(),n=48*40*24*2,fields=[]
+ const bin=await bytes(new URL('assets/cloud.mesh',import.meta.url)),n=48*40*24*2,fields=[]
  if(bin.byteLength!==3*(24+n)+64**3)throw Error('bad cloud data')
  let i=0
  for(let j=0;j<3;j++){
@@ -80,7 +80,7 @@ export async function clouds(board,geometry){
  const g=new T.Group()
  if(!board){await Promise.all([volume(g,1),volume(g,2)]);return g}
  const [_,wire,socket,bulb,target]=await Promise.all([volume(g,0),geometry('garland'),geometry('socket'),geometry('bulb'),
-   new T.TextureLoader().loadAsync(new URL('assets/target.png',import.meta.url).href)])
+   new T.TextureLoader().loadAsync(asset(new URL('assets/target.png',import.meta.url).href))])
  target.colorSpace=T.SRGBColorSpace
  const mark=new T.Mesh(new T.PlaneGeometry(.7378,.4488),new T.MeshBasicMaterial({map:target,transparent:true,depthWrite:false,side:T.DoubleSide}))
  mark.position.set(0,.1866,-.356);mark.renderOrder=2;g.add(mark)

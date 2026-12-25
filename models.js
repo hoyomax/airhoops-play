@@ -1,9 +1,10 @@
+import {asset,bytes,json} from './resources.js'
 import {clouds} from './cloud.js'
 import * as T from './vendor/three.module.min.js'
 import {balls} from './game.mjs'
 const origin=new URL('./assets/',import.meta.url)
-export const catalog=await fetch(new URL('items.json',origin)).then(r=>r.json())
-export const texLoader=new T.TextureLoader()
+export const catalog=await json(new URL('items.json',origin))
+export const texLoader=new T.TextureLoader(new T.LoadingManager().setURLModifier(asset))
 export const mat=(color,opts={})=>new T.MeshStandardMaterial({color,roughness:.43,metalness:.08,...opts})
 export function piece(parent,geo,material,x=0,y=0,z=0){
  const node=new T.Mesh(geo,material);parent.add(node);node.position.set(x,y,z);return node
@@ -20,9 +21,7 @@ function memo(map,key,create){
 }
 export async function geometry(key){
  return memo(geomCache,key,async()=>{
-   const resp=await fetch(new URL(key+'.mesh',origin))
-   if(!resp.ok)throw Error(key+' mesh')
-   const b=await resp.arrayBuffer(),[n,m]=new Uint32Array(b,0,2)
+   const b=await bytes(new URL(key+'.mesh',origin)),[n,m]=new Uint32Array(b,0,2)
    if(b.byteLength!==8+n*16+2*m)throw Error('invalid mesh '+key)
    const q=new Int16Array(b,8,n*8),v=new Float32Array(n*8)
    for(let i=0;i<v.length;i++)v[i]=q[i]/(i%8<3?26000:i%8<6?32760:4096)

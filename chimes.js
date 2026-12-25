@@ -1,7 +1,8 @@
+import {json} from './resources.js'
 // Uses only the build 171 recordings. Event numbers follow Chimes.kt and StageAudio.kt.
 import {balls,clamp} from './game.mjs'
 const base='./assets/audio/'
-const voices=await fetch('./assets/sounds.json').then(r=>r.json())
+const voices=await json('./assets/sounds.json')
 const two=n=>String(n).padStart(2,'0')
 function file(n){
  if(typeof n==='string')return n

@@ -1,3 +1,4 @@
+import {bytes} from './resources.js'
 import * as T from './vendor/three.module.min.js'
 import {group} from './models.js'
 import {relics} from './game.mjs'
@@ -28,7 +29,7 @@ function relicSeal(c,id,x,y,d){
 }
 
 export async function font(){
- const f=new FontFace('Stratus','url(./assets/AirStratus.ttf)')
+ const f=new FontFace('Stratus',await bytes('./assets/AirStratus.ttf'))
  document.fonts.add(await f.load())
 }
 function star(c,x,y,size){

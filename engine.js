@@ -1,7 +1,8 @@
+import {bytes} from './resources.js'
 import {restore,key,clamp} from './game.mjs'
 const env={asinf:Math.asin,atan2f:Math.atan2,sin:Math.sin,cos:Math.cos,sinf:Math.sin,cosf:Math.cos,powf:Math.pow,tanhf:Math.tanh,expf:Math.exp}
 export async function engine(data,seed=Math.floor(Math.random()*2147483500)+1){
- const wasm=await WebAssembly.instantiate(data||await (await fetch('./airhoops.wasm')).arrayBuffer(),{env})
+ const wasm=await WebAssembly.instantiate(data||await bytes('./airhoops.wasm'),{env})
  const sim=wasm.instance.exports;sim.__wasm_call_ctors();sim.seed(seed)
  return {sim,a:new Float32Array(sim.memory.buffer,sim.inputs(),295),o:new Float32Array(sim.memory.buffer,sim.outputs(),sim.count())}
 }

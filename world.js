@@ -1,3 +1,4 @@
+import {json} from './resources.js'
 
 import * as T from './vendor/three.module.min.js'
 import {piece,group,texLoader} from './models.js'
@@ -20,7 +21,7 @@ function dome(parent,i){
  const sky=piece(parent,geo,m);sky.scale.setScalar(40);sky.renderOrder=-9
 }
 
-export const layout=await fetch('./assets/court.json').then(r=>r.json())
+export const layout=await json('./assets/court.json')
 function deck(root,top,texture){
  const positions=[],uv=[],index=[]
  for(const [k,left,right,first,end] of layout.deck){
