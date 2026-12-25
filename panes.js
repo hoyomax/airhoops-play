@@ -107,7 +107,7 @@ export class Pane{
    // Keep hit testing on the original plane while the glass moves towards the player.
    const plane=new T.PlaneGeometry(w,h)
    const caption=piece(this.art,plane,new T.MeshBasicMaterial({...flags,map:this.tex}))
-   caption.renderOrder=12
+   this.caption=caption;caption.renderOrder=12
    this.face=piece(this.node,plane,caption.material)
    this.face.visible=false;this.face.userData.pane=this;this.node.visible=false
  }

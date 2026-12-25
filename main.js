@@ -89,8 +89,9 @@ async function start(){
  }
  field.onpointermove=e=>{
    if(xr.session)return
-   const pick=hit(e);menu.hover(pick)
-   field.style.cursor=pick?'pointer':match.active?'grab':'default'
+   // Only dedicated DOM buttons are pointer regions, never the entire court.
+   if(e.pointerType!=='touch')menu.hover(null)
+   field.style.cursor=match.active?'grab':'default'
  }
  function toss(x,strength){
    if(!match.active||arm||o[8]>=0||!o[0])return
