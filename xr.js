@@ -1,6 +1,5 @@
 import * as T from './vendor/three.module.min.js'
 import {piece} from './models.js'
-import {HandView} from './hands-view.js'
 const V=T.Vector3,Q=T.Quaternion
 const names=['thumb-tip','index-finger-tip','middle-finger-tip','wrist','middle-finger-phalanx-proximal','index-finger-phalanx-proximal','pinky-finger-phalanx-proximal','ring-finger-tip','pinky-finger-tip']
 import {proxy,writeHand} from './hand.js'
@@ -18,7 +17,7 @@ export class Spatial{
    this.eye=new V(0,1.62,0);this.look=new V(0,0,-1);this.seen=new Set();this.resetInput()
    this.cursor=piece(arena.scene,new T.SphereGeometry(.006,16,12),new T.MeshBasicMaterial({color:0xbbf8ff,transparent:true,depthTest:false}))
    this.cursor.renderOrder=50;this.cursor.visible=false
-   this.hands=[new HandView(arena.scene),new HandView(arena.scene)]
+   this.ballOcclusion=arena.ballOcclusion
  }
  async support(){
    const test=async mode=>{try{return !!(await navigator.xr?.isSessionSupported('immersive-'+mode))}catch{return false}}
@@ -65,25 +64,19 @@ export class Spatial{
    const state=this.state(src)
    if(!state.used&&(direct||!this.press))this.press={hit:hit||this.remembered(),state}
  }
- async enter(mr){
+ async enter(){
    if(this.session||this.pending)return
    this.pending=true
    try{
-     // On passthrough headsets the cloud court is still full-space, but uses
-     // the AR compositor to show real hands through the opaque virtual sky.
-     const realHands=mr||(this.ar===true&&!this.compat)
+     // Morning build 171: transparent room, system passthrough, input only.
      const options={requiredFeatures:['local-floor'],optionalFeatures:['hand-tracking']}
-     let session
-     try{
-       session=await navigator.xr.requestSession(realHands?'immersive-ar':'immersive-vr',options)
-     }catch(error){
-       if(mr||!realHands||!this.vr||error.name!=='NotSupportedError')throw error
-       this.compat=true
-       this.hooks.log('cloud.fallback')
-       session=await navigator.xr.requestSession('immersive-vr',options)
+     this.hooks.log('request.room')
+     const session=await navigator.xr.requestSession('immersive-ar',options)
+     if(session.environmentBlendMode!=='alpha-blend'){
+       await session.end().catch(()=>{})
+       throw new DOMException('No color passthrough','PassthroughError')
      }
-     this.showRealHands=session.environmentBlendMode==='alpha-blend'
-     this.session=session;this.match.mr=mr;this.anchor=true;this.first=true;this.seen=new Set()
+     this.session=session;this.match.mr=true;this.anchor=true;this.first=true;this.seen=new Set()
      this.resetInput();this.menu.hover(null)
      session.addEventListener('selectstart',e=>this.selectStart(e))
      session.addEventListener('select',e=>{
@@ -96,8 +89,10 @@ export class Spatial{
        this.match.a[105]=1;this.resetInput();this.menu.hover(null);this.cursor.visible=false
      })
      session.addEventListener('end',()=>{
+       if(this.session!==session)return
+       this.leaving=false;this.resetInput()
        this.session=null;this.match.mr=false;this.cursor.visible=false
-       this.hands.forEach(m=>m.hide());this.menu.hover(null)
+       this.ballOcclusion?.clear();this.menu.hover(null)
        this.match.a[105]=1;this.match.a.fill(0,0,72)
        this.match.a[72]=1.62;this.match.a[73]=this.match.a[74]=0
        this.match.a[75]=0;this.match.a[76]=-1
@@ -105,14 +100,27 @@ export class Spatial{
      },{once:true})
      try{
        await this.xr.setSession(session)
+       if(this.session!==session)return
+       const layer=this.xr.getBaseLayer?.()
+       if(layer&&'blendTextureSourceAlpha' in layer){
+         layer.blendTextureSourceAlpha=true
+         if(!layer.blendTextureSourceAlpha)throw new DOMException('No layer alpha','PassthroughError')
+       }
        this.xr.getReferenceSpace()?.addEventListener('reset',()=>{this.anchor=true})
-       this.hooks.log('session.'+(mr?'ar':this.showRealHands?'cloud':'vr')+' '+session.environmentBlendMode)
+       this.hooks.log('session.ar '+session.environmentBlendMode)
      }catch(e){await session.end().catch(()=>{});throw e}
    }finally{this.pending=false}
  }
+ async leave(){
+   const session=this.session
+   if(!session||this.leaving)return
+   this.leaving=true
+   try{await session.end()}
+   finally{if(this.session===session)this.leaving=false}
+ }
  update(frame){
    const s=this.session,ref=this.xr.getReferenceSpace()
-   if(!s||!ref||s.visibilityState&&s.visibilityState!=='visible')return false
+   if(this.leaving||!s||!ref||s.visibilityState&&s.visibilityState!=='visible')return false
    const viewer=frame.getViewerPose(ref),{a,o,age}=this.match
    if(!viewer||viewer.transform.position.y<.25){a[105]=1;return false}
    this.eye.copy(viewer.transform.position);this.look.copy(direction(viewer.transform.orientation))
@@ -127,7 +135,7 @@ export class Spatial{
    for(const [key,state] of this.inputs)if(age-state.last>.35)this.inputs.delete(key)
    for(const src of this.selecting)if(!Array.from(s.inputSources).includes(src))this.selecting.delete(src)
    this.cursor.visible=false
-   for(const m of this.hands)m.hide()
+   this.ballOcclusion?.clear()
    for(const src of s.inputSources){
      const mode=src.targetRayMode
      if(mode)this.note(mode)
@@ -139,12 +147,12 @@ export class Spatial{
      state.last=age
      let button=!!src.gamepad?.buttons[0]?.pressed
      if(src.hand){
-       const points=new Map(),mesh=this.hands[side]
+       const points=new Map()
        for(const [name,joint] of src.hand){
          const j=read(frame,ref,joint,true);if(!j)continue
          const v=xyz(j);v.radius=j.radius;points.set(name,v)
        }
-       if(!this.match.mr)mesh.update(points,this.showRealHands)
+       this.ballOcclusion?.update(side,points)
        // UI only needs two fingertips. Partial poses never enter the ball solver.
        const thumb=points.get('thumb-tip'),index=points.get('index-finger-tip')
        // Use the measured gap independently per hand. A gamepad's sticky
@@ -160,8 +168,7 @@ export class Spatial{
      }else{
        const pose=read(frame,ref,src.gripSpace)||ray
        if(pose&&src.targetRayMode==='tracked-pointer'){
-         const p=xyz(pose),mesh=this.hands[side]
-         if(!mesh.mesh.visible)mesh.controller(p)
+         const p=xyz(pose)
          if((button&&!hit)||o[8]===side){
            const q=new Q().copy(pose.transform.orientation)
            proxy(a,side,p,q.multiply(new Q().setFromAxisAngle(new V(1,0,0),button?-.42:-1.39)))

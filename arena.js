@@ -2,6 +2,7 @@ import * as T from './vendor/three.module.min.js'
 import {geometry,loadModel,model,mat,piece,group,lights,texLoader} from './models.js'
 import {ZipSwing,Trail,GlassLag,reflect} from './flight.js'
 import {garland,instanceCloud} from './cloud.js'
+import {BallOcclusion} from './hands-view.js'
 import {Clouds} from './world.js'
 import {clamp,free} from './game.mjs'
 const V=T.Vector3
@@ -69,6 +70,7 @@ function sprite(parent,material){
 }
 export class Arena{
  constructor(match){
+   this.ballOcclusion=new BallOcclusion()
    this.match=match;this.scene=new T.Scene();lights(this.scene)
    this.home=group(this.scene);this.env=new Clouds(this.scene,this.home)
    this.rack=group(this.home);this.slots=Array.from({length:10},()=>group(this.rack))
@@ -95,6 +97,7 @@ export class Arena{
    if(host.userData.id!==id){
      host.traverse(m=>{if(m.userData.fading)m.material.dispose()})
      host.clear();host.add(base.clone(true));host.userData.id=id;host.userData.alpha=1
+     host.traverse(m=>this.ballOcclusion.apply(m.material))
    }
    if(id===9)reflect(host.children[0],this.eye)
    if(host.userData.alpha!==alpha){
@@ -103,7 +106,7 @@ export class Arena{
        if(!m.material)return
        if(!m.userData.fading){
          m.userData.fading={base:m.material.opacity,transparent:m.material.transparent}
-         m.material=m.material.clone()
+         m.material=m.material.clone();this.ballOcclusion.apply(m.material)
        }
        const f=m.userData.fading
        m.material.opacity=f.base*alpha

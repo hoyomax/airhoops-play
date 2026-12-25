@@ -98,6 +98,7 @@ export class Menu{
 
  press(act){
    const {age,active,o}=this.match
+   if(act==='leaveTrial'&&o[408]===0){this.leaveTrial?.();return}
    if(act==='guide'&&o[408]===5){this.sub='guide';return}
    if(act==='back'){this.sub='';return}
    if(this.sub||typeof act!=='number')return
@@ -147,6 +148,15 @@ export class Menu{
      line(c,b*.219,h*.25,b*.219,h*.75,'#95ebff66',2)
      text(c,tip,b*.604,h*.5,h*.33,white,b*.718)
    },0,1440,false)
+   if(this.leaveTrial)this.card('leaveTrial',hub,0,-.339,.02,.354,.102,'退出试玩','leaveTrial',false,(c,w,h)=>{
+     const x=w*.162,y=h*.5,s=h*.181
+     c.strokeStyle=ice;c.lineWidth=h*.035;c.lineCap='round';c.lineJoin='round'
+     c.beginPath();c.moveTo(x,y-s);c.lineTo(x-s,y-s);c.lineTo(x-s,y+s);c.lineTo(x,y+s);c.stroke()
+     line(c,x-s*.32,y,x+s,y,ice,c.lineWidth)
+     line(c,x+s*.53,y-s*.46,x+s,y,ice,c.lineWidth)
+     line(c,x+s*.53,y+s*.46,x+s,y,ice,c.lineWidth)
+     text(c,'退出试玩',w*.57,y,h*.405,white,w*.66)
+   })
  }
  play(){
    const {o,age,trigger,triggerUntil}=this.match,h=this.score

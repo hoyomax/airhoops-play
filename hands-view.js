@@ -1,83 +1,96 @@
 import * as T from './vendor/three.module.min.js'
-const V=T.Vector3, Q=T.Quaternion
 const fingers=['thumb','index-finger','middle-finger','ring-finger','pinky-finger']
 const chains=fingers.map((finger,i)=>(i===0?
  ['metacarpal','phalanx-proximal','phalanx-distal','tip']:
  ['metacarpal','phalanx-proximal','phalanx-intermediate','phalanx-distal','tip']
 ).map(j=>finger+'-'+j))
-const up=new V(0,1,0)
-const shape=new T.SphereGeometry(1,12,10)
-// Punch out just the tracked hand silhouette in the cloud layer. The XR
-// compositor supplies the real imagery. The app never reads camera frames.
-const mask=new T.ShaderMaterial({
- transparent:true,depthWrite:false,depthTest:true,blending:T.CustomBlending,
- blendSrc:T.ZeroFactor,blendDst:T.OneMinusSrcAlphaFactor,
- vertexShader:`varying float facing;
- void main(){
-   vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);
-   vec3 n=normalize(normalMatrix*mat3(instanceMatrix)*normal);
-   facing=abs(dot(n,normalize(-p.xyz)));
-   gl_Position=projectionMatrix*p;
- }`,
- fragmentShader:`varying float facing;
- void main(){gl_FragColor=vec4(0.,0.,0.,smoothstep(.035,.26,facing));}`
-})
-const glove=new T.MeshStandardMaterial({color:0x89d4ee,roughness:.65,metalness:.02})
-export class HandView{
- constructor(scene){
-   this.mesh=new T.InstancedMesh(shape,glove,60)
-   this.mesh.visible=false;this.mesh.frustumCulled=false
-   this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-   this.matrix=new T.Matrix4();this.size=new V();this.axis=new V();this.mid=new V();this.q=new Q()
-   scene.add(this.mesh)
+
+// Nothing is drawn for the player. Only the ball's own material can omit
+// fragments. No scene-wide mask, virtual glove, camera texture or depth map.
+const links=21
+const radius=[.012,.010,.010,.0095,.0085]
+const code=`
+uniform vec4 handBounds[2];
+uniform vec4 handLinks[84];
+bool inFrontOfBall(vec3 ray){
+ for(int h=0;h<2;h++){
+   vec4 bound=handBounds[h];
+   if(bound.w<=0.)continue;
+   vec3 center=bound.xyz-cameraPosition;
+   vec3 diff=center-ray*dot(center,ray);
+   if(dot(diff,diff)>bound.w*bound.w)continue;
+   for(int i=0;i<21;i++){
+     int j=h*42+i*2;
+     vec4 a=handLinks[j],b=handLinks[j+1];
+     if(a.w==0.)break;
+     vec3 p=a.xyz-cameraPosition,e=b.xyz-a.xyz;
+     // Closest point on the finger to this eye's ray. Deliberately do
+     // not compare against ball depth, including during a throw or replay.
+     vec3 origin=p-ray*dot(p,ray),edge=e-ray*dot(e,ray);
+     float t=clamp(-dot(origin,edge)/max(dot(edge,edge),1.e-9),0.,1.);
+     vec3 v=origin+t*edge;
+     float r=mix(a.w,b.w,t);
+     if(dot(v,v)<=r*r&&dot(p+t*e,ray)>0.)return true;
+   }
  }
- hide(){this.mesh.visible=false}
- part(center,x,y,z,q){
-   this.matrix.compose(center,q,this.size.set(x,y,z))
-   this.mesh.setMatrixAt(this.mesh.count++,this.matrix)
+ return false;
+}
+`
+export class BallOcclusion{
+ constructor(){
+   this.bounds=[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]
+   this.ends=Array.from({length:links*4},()=>new T.Vector4(0,0,0,0))
+   this.mid=new T.Vector3();this.left=new T.Vector3();this.right=new T.Vector3()
+   this.materials=new WeakSet()
+   this.compile=shader=>{
+     shader.uniforms.handBounds={value:this.bounds}
+     shader.uniforms.handLinks={value:this.ends}
+     shader.fragmentShader=code+shader.fragmentShader.replace('#include <clipping_planes_fragment>',
+       '#include <clipping_planes_fragment>\nif(inFrontOfBall(normalize(-vViewPosition*mat3(viewMatrix))))discard;')
+   }
  }
- link(a,b,r){
-   if(!a||!b)return
-   const len=this.axis.subVectors(b,a).length()
-   if(len<.001||len>.145)return
-   this.q.setFromUnitVectors(up,this.axis.normalize())
-   this.part(this.mid.lerpVectors(a,b,.5),r,len*.5+r*.77,r,this.q)
+ apply(m){
+   if(!m?.isMeshStandardMaterial||this.materials.has(m))return
+   m.onBeforeCompile=this.compile
+   m.customProgramCacheKey=()=>'airhoops-ball-hands-1'
+   m.needsUpdate=true;this.materials.add(m)
  }
- update(points,passthrough){
-   const m=this.mesh,w=points.get('wrist')
-   m.count=0;m.material=passthrough?mask:glove;m.renderOrder=passthrough?40:0
-   const base=points.get(chains[2][1]),index=points.get(chains[1][1]),pink=points.get(chains[4][1])
-   let scale=1
-   if(w&&base&&index&&pink){
-     const along=base.clone().sub(w),width=index.clone().sub(pink)
-     scale=T.MathUtils.clamp(width.length()/.061,.77,1.34)
-     const normal=new V().crossVectors(width,along).normalize()
-     if(normal.lengthSq()>.9){
-       const z=along.clone().normalize(),x=new V().crossVectors(z,normal)
-       this.q.setFromRotationMatrix(new T.Matrix4().makeBasis(x,normal,z))
-       const center=this.mid.lerpVectors(w,base,.51)
-       this.part(center,.049*scale,.027*scale,along.length()*.59,this.q)
-       const arm=w.clone().addScaledVector(z,-.10*scale)
-       this.link(w,arm,.036*scale)
-     }
+ clear(){this.bounds[0].w=this.bounds[1].w=0}
+ update(side,points){
+   const w=points.get('wrist'),index=points.get(chains[1][1]),pink=points.get(chains[4][1])
+   const b=this.bounds[side]
+   let i=side*links*2
+   const stop=i+links*2
+   const add=(a,c,r,s=r)=>{
+     if(!a||!c||i>=stop||a.distanceToSquared(c)>.16*.16)return
+     this.ends[i++].set(a.x,a.y,a.z,r);this.ends[i++].set(c.x,c.y,c.z,s)
+   }
+   const k=index&&pink?T.MathUtils.clamp(index.distanceTo(pink)/.061,.78,1.3):1
+   const center=w||index||points.get('index-finger-tip')
+   if(!center){b.w=0;return}
+   b.set(center.x,center.y,center.z,.29*k)
+   if(w&&index&&pink){
+     this.mid.lerpVectors(index,pink,.5)
+     this.left.lerpVectors(w,index,.63);this.right.lerpVectors(w,pink,.63)
+     add(w,this.mid,.023*k,.02*k)
+     add(this.left,this.right,.022*k)
+     add(index,pink,.014*k)
+     add(w,this.left,.021*k,.019*k)
+     add(w,this.right,.021*k,.019*k)
+     add(w,points.get(chains[0][1]),.017*k,.016*k)
    }
    for(let f=0;f<chains.length;f++){
-     const keys=chains[f]
-     let previous=w
-     for(let n=0;n<keys.length;n++){
-       const p=points.get(keys[n])
+     const chain=chains[f],r=radius[f]*k
+     let prev=null,prevR=0
+     for(let n=f===0?0:1;n<chain.length;n++){
+       const p=points.get(chain[n])
        if(!p)continue
-       const radius=(f===0?.015:f===4?.0105:.0125)*scale
-       const r=Math.max(radius,Math.min(.021,(p.radius||0)*1.17))
-       this.link(previous,p,n<2?r*1.25:r)
-       previous=p
+       const width=T.MathUtils.clamp(p.radius||r,r*.76,r*1.24)
+       if(prev)add(prev,p,prevR,width)
+       else if(n===chain.length-1)add(p,p,width)
+       prev=p;prevR=width
      }
    }
-   m.visible=m.count>0;m.instanceMatrix.needsUpdate=true
- }
- controller(p){
-   const m=this.mesh;m.material=glove;m.renderOrder=0;m.count=0
-   this.part(p,.018,.018,.018,this.q.identity())
-   m.visible=true;m.instanceMatrix.needsUpdate=true
+   if(i<stop)this.ends[i].w=0
  }
 }

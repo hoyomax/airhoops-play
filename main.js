@@ -10,9 +10,9 @@ import {webControls} from './web-controls.js'
 const $=id=>document.getElementById(id),field=$('field')
 const usb=['127.0.0.1','localhost'].includes(location.hostname)&&new URLSearchParams(location.search).has('usb')
 function log(msg){if(usb)fetch('/__xr',{method:'POST',body:msg,keepalive:true}).catch(()=>{})}
-log('boot.trial.focus')
+log('boot.trial.direct')
 let cancelHint
-function hint(msg){$('hint').textContent=msg;clearTimeout(cancelHint);cancelHint=setTimeout(()=>$('hint').textContent='',3000)}
+function hint(msg,duration=3000){$('hint').textContent=msg;clearTimeout(cancelHint);cancelHint=setTimeout(()=>$('hint').textContent='',duration)}
 const V=T.Vector3,Q=T.Quaternion
 const chimes=new Chimes()
 function audioEvent(type,id,result){
@@ -40,27 +40,46 @@ async function start(){
  }
  resize();window.addEventListener('resize',resize)
  await arena.init();match.event=audioEvent;match.sound=chimes
- const xr=new Spatial(renderer,arena,menu,{log,exit:()=>{last=0;resize();$('hint').textContent=''}})
- const begin=async (mr,startHit=null)=>{
+ const xr=new Spatial(renderer,arena,menu,{log,exit:()=>{
+   document.documentElement.classList.remove('in-xr')
+   last=desktopTime=0;arm=drag=null;$('hint').textContent=''
+   // Let WebXRManager restore the window framebuffer before resizing it.
+   queueMicrotask(resize)
+ }})
+ async function leaveTrial(){
+   if(xr.leaving||xr.pending)return
+   try{
+     await xr.leave()
+     if(document.fullscreenElement)await document.exitFullscreen()
+   }catch(e){log('exit.error '+e.name);hint('请重试退出试玩')}
+ }
+ const begin=async (startHit=null)=>{
    if(xr.session||xr.pending)return
    try{
      drag=arm=null;last=0
-     await xr.enter(mr)
-     if(xr.session&&startHit)menu.choose(startHit)
+     await xr.enter()
+     if(!xr.session)return
+     // Keep the GPU canvas attached for XR. Hide the non-immersive page
+     // immediately, including any DOM buttons left over from the last frame.
+     document.documentElement.classList.add('in-xr')
+     syncControls(false)
+     if(startHit)menu.choose(startHit)
    }
    catch(e){
      log('session.error '+e.name)
-     if(startHit&&e.name==='NotSupportedError'){
-       xr.vr=false;menu.choose(startHit);hint('当前无法进入 VR，已在网页中开始。可从右上角重试')
-     }else if(!mr&&xr.compat){
-       $('vr').textContent='云海投篮 · VR 兼容'
-       hint('请先退出其他沉浸画面，再点一次云海投篮')
-     }else hint('请允许头显浏览器进入空间模式，或试试另一种模式')
+     if(e.name==='PassthroughError')hint('头显未开启彩色透视，请检查透视设置后重试',6500)
+     else if(e.name==='NotSupportedError'&&startHit){
+       // Desktop browsers can advertise AR even with no headset attached.
+       // Keep the flat trial playable without ever requesting opaque VR.
+       menu.choose(startHit)
+       hint('当前无法开启彩色透视，已在网页中开始。可从右上角重试',6000)
+     }else if(e.name==='NotSupportedError')hint('暂时无法使用透视或手部追踪，请退出其他沉浸画面并检查手部追踪',7000)
+     else hint('请允许浏览器使用空间模式和手部追踪，然后重试',6000)
    }
  }
- $('ar').onclick=()=>begin(true);$('vr').onclick=()=>begin(false)
+ $('ar').onclick=()=>begin()
  xr.support().then(([ar,vr])=>{
-   xr.ar=ar;xr.vr=vr;xr.available=ar||vr;document.querySelector('nav').hidden=!xr.available;$('ar').hidden=!ar;$('vr').hidden=!vr
+   xr.ar=ar;xr.vr=vr;xr.available=ar;document.querySelector('nav').hidden=!ar;$('ar').hidden=!ar
    log('ready ar.'+ar+' vr.'+vr)
  })
  const ray=new T.Raycaster()
@@ -68,14 +87,17 @@ async function start(){
    ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},camera)
    return menu.hit(ray.ray.origin,ray.ray.direction)
  }
- // Request immersive VR directly in the user activation. Never start a timer
+ // Start passthrough directly in the user activation. Never start a timer
  // behind a permission prompt. A player already in MR stays in their session.
  const startFromPage=found=>!!found&&found.p===menu.cards.get('start')&&
-   (xr.vr===true||(xr.vr===undefined&&!!navigator.xr))
+   (xr.ar===true||(xr.ar===undefined&&!!navigator.xr))
  const syncControls=webControls(menu,camera,found=>{
    if(xr.session||xr.pending)return
-   if(startFromPage(found))begin(false,found)
-   else menu.choose(found)
+   if(startFromPage(found))begin(found)
+   else {
+     if(found?.p===menu.cards.get('start')&&xr.vr&&!xr.ar)hint('当前浏览器未提供彩色透视，已留在网页模式',5500)
+     menu.choose(found)
+   }
  })
  let pendingStart=null
  field.onpointerdown=e=>{
@@ -104,7 +126,7 @@ async function start(){
    if(e.pointerId===pendingStart){
      pendingStart=null
      const found=hit(e)
-     if(startFromPage(found))begin(false,found)
+     if(startFromPage(found))begin(found)
      else if(found&&found.p===menu.cards.get('start'))menu.choose(found)
      return
    }
@@ -120,7 +142,7 @@ async function start(){
      e.preventDefault()
      const startButton=menu.cards.get('start')
      const found=startButton?.node.visible?{p:startButton}:null
-     if(startFromPage(found))begin(false,found)
+     if(startFromPage(found))begin(found)
      else if(match.active)toss(0,1)
      else if(!menu.sub)menu.press(4)
    }
@@ -168,7 +190,9 @@ async function start(){
        camera.updateProjectionMatrix()
      }
    }
-   arena.render(o,frame?xr.eye:eye,t,!match.active);menu.render()
+   arena.render(o,frame?xr.eye:eye,t,!match.active)
+   menu.leaveTrial=(xr.session||document.fullscreenElement)?leaveTrial:null
+   menu.render()
    document.querySelector('nav').hidden=!!xr.session||!xr.available||o[408]===5
    syncControls(!frame&&!xr.session)
    renderer.render(arena.scene,camera)

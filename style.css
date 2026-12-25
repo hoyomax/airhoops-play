@@ -20,4 +20,9 @@ nav,#loading,#hint{z-index:3}
 nav button{transition:transform .12s ease,box-shadow .12s ease;-webkit-tap-highlight-color:transparent;outline:none}
 nav button:focus-visible{transform:scale(1.07);box-shadow:0 0 14px #a6f5ffaf}
 @media(hover:hover){nav button:hover{background:#1766a6d9;transform:scale(1.07);box-shadow:0 0 14px #a6f5ffaf}}
+/* A separate system window may remain open on PICO OS 6. Only the
+   window's DOM surface is hidden here. XR uses its own framebuffer. */
+html.in-xr,html.in-xr body{background:transparent}
+html.in-xr body{opacity:0;pointer-events:none}
+html.in-xr nav,html.in-xr #hint,html.in-xr .court-button{display:none!important}
 
